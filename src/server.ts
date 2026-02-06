@@ -1,10 +1,7 @@
 import express from "express";
 import v1Router from "./routers/v1/index.router.js";
 import { serverConfig } from "./config/index.js";
-import {
-  appErrorHandler,
-  genericErrorHandler,
-} from "./middlewares/error.middleware.js";
+import { appErrorHandler, genericErrorHandler } from "./middlewares/error.middleware.js";
 import logger from "./config/logger.config.js";
 import { attachCorrelationIdMiddleware } from "./middlewares/correlation.middleware.js";
 
