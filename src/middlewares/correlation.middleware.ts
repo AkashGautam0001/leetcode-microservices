@@ -9,7 +9,5 @@ export const attachCorrelationIdMiddleware = (
 ) => {
   const correlationId = uuidV4();
   req.headers["x-correlation-id"] = correlationId; // req.set('x-correlation-id', correlationId);
-  asyncLocalStorage.run({ correlationId: correlationId }, () => {
-    next();
-  });
+  asyncLocalStorage.run({ correlationId: correlationId }, next);
 };

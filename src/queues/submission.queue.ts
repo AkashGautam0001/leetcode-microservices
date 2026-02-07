@@ -1,8 +1,7 @@
 import { Queue, QueueEvents } from "bullmq";
 import { redisConfig } from "../config/redis.config.js";
 import logger from "../config/logger.config.js";
-
-export const SUBMISSION_QUEUE = "submission";
+import { SUBMISSION_QUEUE } from "../utils/constants.js";
 
 export const submissionQueue = new Queue(SUBMISSION_QUEUE, {
   connection: redisConfig,
