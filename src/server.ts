@@ -5,7 +5,9 @@ import { appErrorHandler, genericErrorHandler } from "./middlewares/error.middle
 import logger from "./config/logger.config.js";
 import { attachCorrelationIdMiddleware } from "./middlewares/correlation.middleware.js";
 import { startConsumers } from "./consumers/evaluation.consumer.js";
-import { pullAllImages, pullImage } from "./utils/containers/pullImage.util.js";
+import { pullAllImages } from "./utils/containers/pullImage.util.js";
+import { createNewDockerContainer } from "./utils/containers/createContainer.util.js";
+import { PYTHON_IMAGE } from "./utils/constants.js";
 
 const app = express();
 
@@ -33,4 +35,12 @@ app.listen(process.env.PORT, async () => {
   // logger.info("Consumers started");
   await pullAllImages();
   logger.info("Image pulled");
+
+  const container = await createNewDockerContainer({
+    imageName: PYTHON_IMAGE,
+    cmdExecutable: ["/bin/bash", "-c", "tail -f /var/log/dmesg"],
+    memoryLimit: 1024 * 1024 * 1024,
+  });
+  await container?.start();
+  logger.info("Container started");
 });

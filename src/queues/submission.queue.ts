@@ -1,10 +1,10 @@
-import { Queue, QueueEvents } from "bullmq";
-import { redisConfig } from "../config/redis.config.js";
+import { Queue } from "bullmq";
+import { redis } from "../config/redis.config.js";
 import logger from "../config/logger.config.js";
 import { SUBMISSION_QUEUE } from "../utils/constants.js";
 
 export const submissionQueue = new Queue(SUBMISSION_QUEUE, {
-  connection: redisConfig,
+  connection: redis,
   defaultJobOptions: {
     attempts: 3,
     backoff: {
@@ -23,20 +23,20 @@ submissionQueue.on("waiting", (job) => {
 });
 
 //TODO: Learn and implement this
-export const submissionEvent = new QueueEvents(SUBMISSION_QUEUE, { connection: redisConfig });
+// export const submissionEvent = new QueueEvents(SUBMISSION_QUEUE, { connection: redisConfig });
 
-submissionEvent.on("completed", (job) => {
-  logger.info("Submission job completed:", job);
-});
+// submissionEvent.on("completed", (job) => {
+//   logger.info("Submission job completed:", job);
+// });
 
-submissionEvent.on("failed", (job) => {
-  logger.error("Submission job failed:", job);
-});
+// submissionEvent.on("failed", (job) => {
+//   logger.error("Submission job failed:", job);
+// });
 
-submissionEvent.on("progress", (job) => {
-  logger.info("Submission job progress:", job);
-});
+// submissionEvent.on("progress", (job) => {
+//   logger.info("Submission job progress:", job);
+// });
 
-submissionEvent.on("error", (error) => {
-  logger.error("Submission queue error:", error);
-});
+// submissionEvent.on("error", (error) => {
+//   logger.error("Submission queue error:", error);
+// });

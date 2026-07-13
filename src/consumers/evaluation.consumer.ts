@@ -1,7 +1,7 @@
 import { Worker } from "bullmq";
 import { SUBMISSION_QUEUE } from "../utils/constants.js";
 import logger from "../config/logger.config.js";
-import { createNewRedisConnection } from "../config/redis.config.js";
+import { redis } from "../config/redis.config.js";
 
 async function setupEvaluationConsumer() {
   try {
@@ -11,7 +11,7 @@ async function setupEvaluationConsumer() {
         logger.info("Processing job:", job.data);
       },
       {
-        connection: createNewRedisConnection(),
+        connection: redis,
       },
     );
 
@@ -51,3 +51,5 @@ export async function startConsumers() {
     logger.error("Failed to start consumers:", error);
   }
 }
+
+export default startConsumers;
