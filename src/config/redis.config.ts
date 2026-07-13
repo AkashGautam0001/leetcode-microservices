@@ -14,6 +14,6 @@ redis.on("connect", () => logger.info("Connected to Redis successfully"));
 redis.on("connecting", () => logger.info("Connecting to Redis..."));
 redis.on("error", (err) => logger.error("Redis connection error:", err));
 
-export const createNewRedisConnection = async () => {
+export const createNewRedisConnection = () => {
   return new Redis(redisConfig);
 };

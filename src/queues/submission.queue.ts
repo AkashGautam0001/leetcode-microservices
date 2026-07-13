@@ -1,11 +1,11 @@
 import { Queue, QueueEvents } from "bullmq";
-import { redisConfig } from "../config/redis.config.js";
+import { createNewRedisConnection, redisConfig } from "../config/redis.config.js";
 import logger from "../config/logger.config.js";
 
 export const SUBMISSION_QUEUE = "submission";
 
 export const submissionQueue = new Queue(SUBMISSION_QUEUE, {
-  connection: redisConfig,
+  connection: createNewRedisConnection(),
   defaultJobOptions: {
     attempts: 3,
     backoff: {
