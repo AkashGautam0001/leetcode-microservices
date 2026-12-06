@@ -1,132 +1,133 @@
 # LeetCode Microservices
 
-A TypeScript microservices project for managing programming problems and processing code submissions. The repository contains three independently runnable Express services:
+A LeetCode-style online judge backend built as TypeScript/Express microservices. Problems are stored in MongoDB, submissions are queued through Redis with BullMQ, and code is meant to be executed in sandboxed Docker containers.
 
-| Service | Port | Responsibility |
-| --- | ---: | --- |
-| Problem Service | `3000` | Manages problem definitions and test cases in MongoDB |
-| Submission Service | `3001` | Persists submissions and dispatches evaluation jobs |
-| Evaluation Service | `3003` | Runs BullMQ workers and prepares Docker-based code execution |
+| Service | Suggested port | Responsibility | Status |
+| --- | ---: | --- | --- |
+| [Problem Service](services/ProblemService) | `3000` | CRUD for problems and test cases (MongoDB), markdown sanitization | Working REST API |
+| [Submission Service](services/SubmissionService) | `3001` | Stores submissions and enqueues evaluation jobs | Logic implemented, HTTP routes not mounted yet |
+| [Evaluation Service](services/EvaluationService) | `3003` | BullMQ worker and Docker sandbox for running code | Skeleton: logs jobs, does not run code yet |
 
-> **Project status:** the core Problem Service API is implemented. Submission persistence and queue integration are implemented in source, but their HTTP routes are not yet mounted. The Evaluation Service is currently a worker skeleton and does not execute submitted code end to end.
+> **Project status:** work in progress. Only the Problem Service can be used end to end today. See [Known Issues and Roadmap](#known-issues-and-roadmap).
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    User[Client] -->|REST API| Problem[Problem Service]
-    User -->|Submission API - in progress| Submission[Submission Service]
+    Client -->|REST| Problem[Problem Service]
+    Client -.->|REST - not mounted yet| Submission[Submission Service]
 
-    Problem -->|MongoDB| ProblemDB[(Problems)]
-    Submission -->|Validate problem| Problem
-    Submission -->|MongoDB| SubmissionDB[(Submissions)]
+    Problem --> ProblemDB[(MongoDB<br/>leetcode_problems_db)]
+    Submission -->|GET /problems/:id| Problem
+    Submission --> SubmissionDB[(MongoDB<br/>leetcode_submission_db)]
     Submission -->|BullMQ job| Redis[(Redis)]
-    Redis -->|Consumer| Evaluation[Evaluation Service]
-    Evaluation -->|Dockerode| Docker[(Docker Containers)]
+    Redis -.->|Worker - queue name mismatch| Evaluation[Evaluation Service]
+    Evaluation -->|Dockerode| Docker[(Sandboxed containers)]
 ```
+
+Intended submission flow:
+
+1. The client sends a submission (`problemId`, `code`, `language`).
+2. The Submission Service fetches the problem from the Problem Service and returns 404 if it does not exist.
+3. The submission is saved in MongoDB with status `pending`.
+4. An `evaluate-submission` job, containing the submission id, problem, code and language, is added to a BullMQ queue.
+5. The Evaluation Service worker picks up the job and runs the code against the test cases in a Docker container *(not implemented yet)*.
+6. The submission status is updated with the result *(not implemented yet)*.
 
 ## Tech Stack
 
-- Node.js
-- Express 5
-- TypeScript
-- MongoDB and Mongoose
-- Redis
-- BullMQ
-- Dockerode and Docker
-- Zod
-- Axios
-- Winston
+- **Runtime:** Node.js, TypeScript (ESM, `NodeNext`), `tsx` + `nodemon` for development
+- **Web:** Express 5
+- **Data:** MongoDB with Mongoose
+- **Messaging:** Redis, ioredis, BullMQ
+- **Sandbox:** Docker with Dockerode
+- **Validation:** Zod
+- **HTTP client:** Axios
+- **Logging:** Winston + winston-daily-rotate-file, with per-request correlation IDs via `AsyncLocalStorage`
+- **Content safety:** `marked` + `sanitize-html` + `turndown` to sanitize problem markdown
 
 ## Repository Structure
 
+Each service is a separate npm project. They all share the same layout:
+
 ```text
 leetcode-microservices/
-├── services/
-│   ├── ProblemService/
-│   │   └── src/
-│   │       ├── config/
-│   │       ├── controllers/
-│   │       ├── dtos/
-│   │       ├── helpers/
-│   │       ├── middlewares/
-│   │       ├── models/
-│   │       ├── repositories/
-│   │       ├── routers/
-│   │       ├── services/
-│   │       └── validators/
-│   ├── SubmissionService/
-│   │   └── src/
-│   │       ├── apis/
-│   │       ├── config/
-│   │       ├── controllers/
-│   │       ├── models/
-│   │       ├── producers/
-│   │       ├── queues/
-│   │       ├── repositories/
-│   │       └── services/
-│   └── EvaluationService/
-│       └── src/
-│           ├── config/
-│           ├── consumers/
-│           ├── queues/
-│           └── utils/
-└── README.md
+├── README.md
+└── services/
+    ├── ProblemService/
+    │   └── src/
+    │       ├── config/          # env, MongoDB, logger
+    │       ├── controllers/
+    │       ├── dtos/
+    │       ├── helpers/         # markdown sanitizer
+    │       ├── middlewares/     # correlation ID, error handlers
+    │       ├── models/
+    │       ├── repositories/
+    │       ├── routers/v1/
+    │       ├── services/
+    │       ├── utils/           # errors, request helpers
+    │       ├── validators/      # Zod schemas and middleware
+    │       └── server.ts
+    ├── SubmissionService/
+    │   └── src/
+    │       ├── apis/            # Problem Service client (Axios)
+    │       ├── config/          # env, MongoDB, Redis, logger
+    │       ├── controllers/
+    │       ├── middlewares/
+    │       ├── models/
+    │       ├── producers/       # BullMQ job producer
+    │       ├── queues/
+    │       ├── repositories/
+    │       ├── routers/v1/
+    │       ├── services/
+    │       ├── utils/
+    │       ├── validators/
+    │       └── server.ts
+    └── EvaluationService/
+        └── src/
+            ├── config/          # env, Redis, logger
+            ├── consumers/       # BullMQ worker
+            ├── controllers/
+            ├── middlewares/
+            ├── queues/
+            ├── routers/v1/
+            ├── utils/
+            │   └── containers/  # Docker image pull and container creation
+            ├── validators/
+            └── server.ts
 ```
+
+There is no root `package.json`, workspace or Docker Compose file. Each service is installed and run on its own.
 
 ## Prerequisites
 
-- Node.js 20 or later
-- npm
-- MongoDB
-- Redis
-- Docker Desktop or Docker Engine
-- Docker daemon access
+- Node.js 20+ and npm
+- MongoDB, by default on `localhost:27017` (Problem and Submission services)
+- Redis, by default on `localhost:6379` (Submission and Evaluation services)
+- Docker Engine or Docker Desktop, running and reachable by the user who runs the Evaluation Service
 
-Docker access is required only when starting the Evaluation Service.
+## Getting Started
 
-## Installation
+### 1. Install dependencies
 
-Install dependencies separately in each service:
-
-```powershell
-Set-Location F:\leetcode-microservices\services\ProblemService
-npm install
-
-Set-Location ..\SubmissionService
-npm install
-
-Set-Location ..\EvaluationService
-npm install
-
-Set-Location ..\..
+```bash
+cd services/ProblemService    && npm install && cd ../..
+cd services/SubmissionService && npm install && cd ../..
+cd services/EvaluationService && npm install && cd ../..
 ```
 
-## Environment Variables
+### 2. Create a `.env` in each service
 
-Create a `.env` file in the directory of each service you run.
+> **`PORT` is required.** All three `server.ts` files call `app.listen(process.env.PORT)`, so the default port in `config/index.ts` is only used in the startup log message. If `PORT` is not set, Node binds to a random free port.
 
-### Problem Service
-
-| Variable | Required | Default |
-| --- | --- | --- |
-| `PORT` | No | `3001` in source; use `3000` for the recommended setup |
-| `DB_URI` | No | `mongodb://localhost:27017/leetcode_problems_db` |
+**`services/ProblemService/.env`**
 
 ```dotenv
 PORT=3000
 DB_URI=mongodb://localhost:27017/leetcode_problems_db
 ```
 
-### Submission Service
-
-| Variable | Required | Default |
-| --- | --- | --- |
-| `PORT` | No | `3001` |
-| `DB_URI` | No | `mongodb://localhost:27017/leetcode_submission_db` |
-| `REDIS_HOST` | No | `localhost` |
-| `REDIS_PORT` | No | `6379` |
-| `PROBLEM_SERVICE` | No | `http://localhost:3000/api/v1` |
+**`services/SubmissionService/.env`**
 
 ```dotenv
 PORT=3001
@@ -136,15 +137,7 @@ REDIS_PORT=6379
 PROBLEM_SERVICE=http://localhost:3000/api/v1
 ```
 
-### Evaluation Service
-
-| Variable | Required | Default |
-| --- | --- | --- |
-| `PORT` | No | `3003` |
-| `REDIS_HOST` | No | `localhost` |
-| `REDIS_PORT` | No | `6379` |
-| `PROBLEM_SERVICE` | No | `http://localhost:3000/api/v1` |
-| `SUBMISSION_SERVICE` | No | `http://localhost:3001/api/v1` |
+**`services/EvaluationService/.env`**
 
 ```dotenv
 PORT=3003
@@ -154,73 +147,67 @@ PROBLEM_SERVICE=http://localhost:3000/api/v1
 SUBMISSION_SERVICE=http://localhost:3001/api/v1
 ```
 
-## Running Locally
+| Variable | Used by | Code default |
+| --- | --- | --- |
+| `PORT` | all | **effectively required** (see note above) |
+| `DB_URI` | Problem, Submission | `mongodb://localhost:27017/leetcode_problems_db` / `leetcode_submission_db` |
+| `REDIS_HOST` | Submission, Evaluation | `localhost` |
+| `REDIS_PORT` | Submission, Evaluation | `6379` |
+| `PROBLEM_SERVICE` | Submission, Evaluation | `http://localhost:3000/api/v1` |
+| `SUBMISSION_SERVICE` | Evaluation | `http://localhost:3001/api/v1` |
 
-Start MongoDB and Redis, then run each service in a separate PowerShell terminal.
+### 3. Run
 
-### 1. Problem Service
+Start MongoDB, Redis and Docker first. Then run each service in its own terminal:
 
-```powershell
-cd F:\leetcode-microservices\services\ProblemService
-npm install
-npm run dev
+```bash
+cd services/ProblemService && npm run dev
+cd services/SubmissionService && npm run dev
+cd services/EvaluationService && npm run dev
 ```
 
-Base URL:
+At startup, the Evaluation Service pulls the `python:3.8-slim` and `cpp:latest` images and then starts a test Python container. See [Known Issues](#known-issues-and-roadmap) about `cpp:latest`.
 
-```text
-http://localhost:3000/api/v1
-```
+### NPM scripts (per service)
 
-### 2. Submission Service
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Run `src/server.ts` with nodemon + tsx (reloads on change) |
+| `npm run build` | Compile TypeScript to `dist/` |
+| `npm start` | Run the compiled `dist/server.js` |
 
-```powershell
-cd F:\leetcode-microservices\services\SubmissionService
-npm install
-npm run dev
-```
+## API Reference
 
-Base URL:
+Base URL: `http://localhost:<PORT>/api/v1`
 
-```text
-http://localhost:3001/api/v1
-```
-
-### 3. Evaluation Service
-
-Start Docker, then run:
-
-```powershell
-cd F:\leetcode-microservices\services\EvaluationService
-npm install
-npm run dev
-```
-
-Base URL:
-
-```text
-http://localhost:3003/api/v1
-```
-
-## Problem Service API
-
-All JSON responses use a `success` flag. Successful create/read/update operations also expose data under `data`.
-
-### Health Check
+### Health check (all services)
 
 ```http
 GET /api/v1/ping
 ```
 
-Response:
+The ping route validates the **request body** against `{ "message": string }`, so a bare `GET` returns `400`. Send a JSON body:
 
-```json
-{
-  "message": "pong"
-}
+```bash
+curl -X GET http://localhost:3000/api/v1/ping \
+  -H "Content-Type: application/json" \
+  -d '{"message":"hello"}'
+# {"message":"pong"}
 ```
 
-### Create a Problem
+### Problem Service
+
+| Method | Path | Description |
+| --- | --- | --- |
+| `POST` | `/problems` | Create a problem |
+| `GET` | `/problems` | List all problems |
+| `GET` | `/problems/:id` | Get a problem by id (404 if not found) |
+| `GET` | `/problems/difficulty/:difficulty` | Filter by `easy`, `medium` or `hard` |
+| `GET` | `/problems/search` | Search title/description (currently broken, see below) |
+| `PUT` | `/problems/:id` | Partially update a problem |
+| `DELETE` | `/problems/:id` | Delete a problem (404 if not found) |
+
+#### Create a problem
 
 ```http
 POST /api/v1/problems
@@ -230,148 +217,94 @@ Content-Type: application/json
 ```json
 {
   "title": "Two Sum",
-  "description": "Return indices of two numbers that add up to the target.",
+  "description": "Return indices of the two numbers that add up to `target`.",
   "difficulty": "easy",
-  "editorial": "Use a hash map to store previously seen values.",
+  "editorial": "Use a hash map of value -> index.",
   "testCases": [
-    {
-      "input": "[2,7,11,15]\n9",
-      "output": "[0,1]"
-    }
+    { "input": "[2,7,11,15]\n9", "output": "[0,1]" }
   ]
 }
 ```
 
-Response: `201 Created`
+- `title`, `description`, `difficulty`, `editorial` and `testCases` are all required by the create schema. `editorial` is a required string, but it can be empty.
+- `title` must be unique (unique MongoDB index) and at most 200 characters long.
+- `description` and `editorial` are treated as markdown and sanitized: converted to HTML, stripped of unsafe tags, then converted back to markdown.
+- Returns `201` with `{ success, message, data }`.
 
-### List Problems
+#### List problems
 
-```http
-GET /api/v1/problems
-```
-
-### Get a Problem
-
-```http
-GET /api/v1/problems/:id
-```
-
-Returns `404` when no matching problem exists.
-
-### Find Problems by Difficulty
-
-```http
-GET /api/v1/problems/difficulty/:difficulty
-```
-
-Allowed values:
-
-- `easy`
-- `medium`
-- `hard`
-
-### Search Problems
-
-The router and controller expose a search endpoint at:
-
-```http
-GET /api/v1/problems/search
-```
-
-The source currently contains a search-parameter mismatch: the validator reads `query`, while the controller reads `q`. This should be reconciled before clients depend on search behavior.
-
-### Update a Problem
-
-```http
-PUT /api/v1/problems/:id
-Content-Type: application/json
-```
-
-Fields are optional. Example:
+`GET /api/v1/problems` returns:
 
 ```json
-{
-  "difficulty": "medium",
-  "editorial": "Updated editorial"
-}
+{ "success": true, "data": { "problems": [ ... ], "total": 1 } }
 ```
 
-### Delete a Problem
+#### Update a problem
 
-```http
-DELETE /api/v1/problems/:id
-```
+`PUT /api/v1/problems/:id`. All fields are optional. Updating a non-existent id currently returns `500` instead of `404`.
 
-## Submission Model
+#### Response format
 
-The Submission Service defines the following submission fields:
+- Success: `{ "success": true, "message"?: string, "data": ... }`
+- Validation error: `400` with `{ "success": false, "message": "Invalid request ...", "error": <ZodError> }`
+- App error: `{ "success": false, "message": string }` with the error's status code
+- Documents are returned with `id` in place of `_id`, without `__v`, and with `createdAt` and `updatedAt`.
+
+### Submission Service
+
+The service, repository and controller are implemented, but `SubmissionController` is not mounted in `routers/v1/index.router.ts`. Only `/ping` is reachable today.
+
+Submission model:
 
 ```ts
 {
   problemId: string;
   code: string;
   language: "c" | "cpp" | "java" | "python";
-  status: "pending" | "compiling" | "running" | "accepted" | "wrong_answer";
+  status: "pending" | "compiling" | "running" | "accepted" | "wrong_answer"; // default "pending"
+  createdAt: Date;
+  updatedAt: Date;
 }
 ```
 
-The intended submission flow is:
+Controller handlers ready to be routed: `createSubmission`, `getSubmissionById`, `getSubmissionsByProblemId`, `deleteSubmissionById`, `updateSubmissionStatus`.
 
-1. Validate the problem through the Problem Service.
-2. Store the submission in MongoDB.
-3. Add an `evaluate-submission` BullMQ job to the `submission` queue.
-4. Process the job in the Evaluation Service.
+### Evaluation Service
 
-Submission HTTP routes and evaluation result reporting are not currently wired into `index.router.ts`, and the Evaluation Service's BullMQ queue name and its consumer name differ (`submission` versus `evaluation`). Those names must be aligned to complete the queue integration.
+Only `/ping` is exposed. The rest of the service is a BullMQ worker that currently logs each job it receives. Containers are created with these sandbox settings: memory limit, `PidsLimit: 1`, a 50% CPU quota, `NetworkMode: none` and `no-new-privileges`.
 
-## Available NPM Commands
+## Logging and Tracing
 
-Run commands inside each service directory.
+- Every request gets a new UUID correlation ID. It is stored in `AsyncLocalStorage` and set on the incoming request as `x-correlation-id`. It is **not** sent back in the response, and an incoming header is overwritten.
+- Logs are JSON and include the correlation ID. They go to the console, `logs/app.log`, `logs/error.log` and daily-rotated `logs/%DATE%-app.log` files (20 MB max size, 14-day retention), relative to the directory the service is started from.
 
-| Command | Purpose |
-| --- | --- |
-| `npm install` | Install service dependencies |
-| `npm run dev` | Start the TypeScript app with Nodemon |
-| `npm run build` | Compile TypeScript into `dist/` |
-| `npm start` | Run the compiled `dist/server.js` |
+## Known Issues and Roadmap
 
-Production start sequence:
+Bugs found in the current source:
 
-```powershell
-npm run build
-npm start
-```
+- [ ] **Queue name mismatch:** Submission Service produces to queue `submission`, but the Evaluation Service worker listens on `evaluation` (`EvaluationService/src/utils/constants.ts`). Jobs are never consumed.
+- [ ] **Submission routes not mounted** in the Submission Service.
+- [ ] **`PORT` default ignored:** `app.listen(process.env.PORT)` should be `app.listen(serverConfig.PORT)`. The Problem Service default (`3001`) also clashes with the Submission Service.
+- [ ] **Search always fails:** the validator requires `?query=` but the controller reads `?q=`, so every request gets `400`.
+- [ ] **Ping requires a body** on a `GET` request. It should not validate the body.
+- [ ] **`cpp:latest` is not an official image.** In `pullImage`, a pull error does `return err` instead of `reject(err)`, so the promise never settles. Startup then likely hangs before the test container is created.
+- [ ] **Field name mismatch:** `testcases` in Submission's `IProblemDetails` vs `testCases` in the Problem model.
+- [ ] `validateQueryParams` in Submission/Evaluation validates `req.body` instead of `req.query`.
+- [ ] An invalid ObjectId in `/problems/:id` returns `500` instead of `400`/`404`.
 
-## Data and Logging
+Planned features:
 
-- MongoDB connection handlers are defined for each database-backed service.
-- Winston writes application logs and rotation configuration is available through the service logger modules.
-- Redis connections use retry configuration and BullMQ-compatible settings.
-- Each request can receive a correlation ID middleware header for tracing.
-
-## Development Notes
-
-- The Problem, Submission, and Evaluation services are independent npm projects.
-- The package names in `package.json` are currently template names and can be updated for clearer service packaging.
-- There is no Docker Compose setup or root-level workspace manifest yet.
-- The Evaluation Service pulls `python:3.8-slim` and a `cpp:latest` image, but an official `cpp:latest` image may not exist. The worker currently only logs received jobs and does not yet compile or run code.
-- Evaluation containers are created with memory, PID, CPU, and network restrictions intended for sandboxing.
-
-## Known Implementation Gaps
-
-- Mount submission controllers and routes in the Submission Service.
-- Align the BullMQ queue name between producer and consumer.
-- Implement code compilation and test-case execution in Docker containers.
-- Update submission status after evaluation.
-- Fix the search parameter mismatch.
-- Add Docker Compose for MongoDB and Redis.
-- Add automated tests and CI validation.
-- Add API authentication and authorization if the project is exposed publicly.
+- [ ] Compile and run code in Docker against test cases (Python, C++, then C and Java)
+- [ ] Report results back and update submission status
+- [ ] Docker Compose for MongoDB, Redis and the services
+- [ ] Automated tests and CI
+- [ ] Authentication and rate limiting
+- [ ] Rename the `express-typescript-template` package names to the service names
 
 ## Contributing
 
-1. Create a branch from `main`.
-2. Make focused changes in the relevant service.
-3. Build the affected service with `npm run build`.
-4. Run the service locally and verify the changed API or queue behavior.
-5. Open a pull request with setup steps and test evidence.
+1. Branch from `main`.
+2. Keep each change scoped to one service where possible.
+3. Run `npm run build` in every service you touched (strict TypeScript, no unused locals or params).
+4. Run the service locally and check the changed endpoint or queue flow.
+5. Open a pull request with the reproduction or test steps.
