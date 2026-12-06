@@ -69,7 +69,6 @@ leetcode-microservices/
 │       └── src/
 │           ├── config/
 │           ├── consumers/
-│           ├── containers/
 │           ├── queues/
 │           └── utils/
 └── README.md
